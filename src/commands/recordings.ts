@@ -125,7 +125,7 @@ export function registerRecordings(program: Command): void {
   recordings
     .command('transcribe <id>')
     .description('Trigger transcription for a recording')
-    .option('--provider <p>', 'ASR provider (whisper, deepgram, assemblyai, elevenlabs)')
+    .option('--provider <p>', 'ASR provider (deepgram, assemblyai, elevenlabs)')
     .action(withCommandAuth(program, async (id: string, opts) => {
       const globalOpts = program.opts();
       const client = createCommandClient(globalOpts['apiUrl'] as string | undefined);

@@ -297,6 +297,8 @@ Recording lists also expose `--device`, `--status`, `--start-date`, and `--end-d
 
 `recordings get` reads transcription and summary metadata after the recording. A successful empty list means that result is absent. A failed related read returns a nonzero exit and diagnostics instead of presenting partial metadata as a complete success; the credential needs the corresponding read scopes.
 
+Use `deepgram`, `assemblyai` or `elevenlabs` with `transcribe --provider`. The retired `whisper` value is still passed to the API, which runs the request on Deepgram and records `deepgram`; a project that uses its own Whisper key is refused with `provider_credential_unavailable`.
+
 Summaries require exactly one of `--template` and `--prompt`. The four built-in aliases (`general_notes`, `sales_call`, `clinical_soap`, `legal_memo`) map to their `tmpl_` IDs; an exact template ID also works. Prompts must contain 10–10000 characters. A requested transcription/summary reports its actual job state; it does not mean processing has completed.
 
 ### Provider integrations
@@ -318,7 +320,7 @@ bota integrations test asr deepgram --json
 
 You can also pipe a key from your secret manager into `set` or `rotate`. Key input is stdin only: one nonempty UTF-8 line, optionally ending in LF/CRLF, no whitespace/control characters, at most 16 KiB, with EOF within 30 seconds. Interactive entry and key arguments are rejected. Provider keys are not saved in the CLI configuration or printed in tables, JSON, or error messages.
 
-`set` creates or replaces the credential and enables the integration. `rotate` replaces the credential by UUID while retaining the existing enabled state. Supported provider pairs are ASR `whisper`, `deepgram`, `assemblyai`, `elevenlabs`, and LLM `gemini`, `openai`, `claude`. Read operations require `integrations:read`; changes and credential tests require `integrations:write` for restricted keys. End-user tokens do not gain integration-management authority.
+`set` creates or replaces the credential and enables the integration. `rotate` replaces the credential by UUID while retaining the existing enabled state. Supported provider pairs are ASR `deepgram`, `assemblyai`, `elevenlabs`, and LLM `gemini`, `openai`, `claude`. ASR `whisper` is retired: `set` refuses it before reading a key, and the API rejects new or replacement Whisper keys, but an existing Whisper integration can still be listed, read and deleted. Read operations require `integrations:read`; changes and credential tests require `integrations:write` for restricted keys. End-user tokens do not gain integration-management authority.
 
 Outputs contain validated metadata and `has_error`; raw `last_error`, credential hints, encrypted material, and provider errors are excluded. Integration errors use fixed safe messages and available HTTP status/code. A credential test uses only the stored key and may consume provider capacity. It checks basic provider acceptance, without qualifying transcription, summarization, or regulated-route approval. A failed check prints a safe result with `success: false` and exits nonzero. Tests and writes are attempted once, without automatic replay.
 
