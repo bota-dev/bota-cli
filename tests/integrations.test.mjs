@@ -89,6 +89,26 @@ test('integration parser, identifiers, and stdin fail before network without ech
   assert.doesNotMatch(unrelated.stderr, /Invalid integration command/);
 });
 
+test('retired whisper refuses new keys before network but stays readable and deletable', async t => {
+  const whisper = { ...integration, provider_name: 'whisper' };
+  const api = await fixture(t, (req, res) => {
+    if (req.method === 'DELETE') { res.writeHead(204); res.end(); return; }
+    json(res, req.url === '/v1/integrations' ? { data: [whisper] } : whisper);
+  });
+  const refused = await runCli(t, api.url, ['integrations', 'set', 'asr', 'whisper', '--key-stdin', '--json'], `${secret}\n`);
+  assert.equal(refused.code, 1, refused.stdout);
+  assert.equal(JSON.parse(refused.stderr).error.code, 'integration_provider_retired');
+  assert.doesNotMatch(refused.stdout + refused.stderr, /PROVIDER_SECRET/);
+  const client = new BotaClient({ apiKey: 'sk_test_fixture', apiUrl: api.url });
+  await assert.rejects(async () => client.setIntegration('asr', 'whisper', secret),{ code: 'integration_provider_retired' });
+  assert.equal(api.requests.length, 0);
+  for (const args of [['list'], ['get', 'asr', 'whisper'], ['delete-provider', 'asr', 'whisper']]) {
+    const result = await runCli(t, api.url, ['integrations', ...args, '--json']);
+    assert.equal(result.code, 0, result.stderr);
+  }
+  assert.deepEqual(api.requests.map(req => `${req.method} ${req.url}`), ['GET /v1/integrations', 'GET /v1/integrations/asr/whisper', 'DELETE /v1/integrations/asr/whisper']);
+});
+
 test('stdin input rejects TTY and timeout without leaving an active stream', async t => {
   const tty = new PassThrough(); tty.isTTY = true;
   await assert.rejects(readIntegrationKey(tty), /Pipe one provider API key/);

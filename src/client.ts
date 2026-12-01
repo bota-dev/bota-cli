@@ -56,6 +56,8 @@ export const INTEGRATION_PROVIDERS = {
   llm: ['gemini', 'openai', 'claude'],
 } as const;
 export type IntegrationProviderType = keyof typeof INTEGRATION_PROVIDERS;
+/** Retired providers stay readable and deletable but no longer accept new keys. */
+export const RETIRED_INTEGRATION_PROVIDERS: Readonly<Partial<Record<IntegrationProviderType, readonly string[]>>> = { asr: ['whisper'] };
 
 // These are private CLI models, not a released Bota API SDK.
 export interface Integration {
@@ -82,6 +84,7 @@ const integrationMessages = {
   provider_credential_unavailable: 'The stored provider credential is unavailable.',
   idempotency_conflict: 'Reconcile the previous integration operation before attempting another write.',
   invalid_integration_input: 'Use a valid integration UUID and an ASR or LLM provider supported by this CLI.',
+  integration_provider_retired: 'This provider is retired and no longer accepts API keys. For ASR, use deepgram, assemblyai or elevenlabs; an existing integration can still be read and deleted.',
   invalid_integration_response: 'The integration response did not match the expected safe contract.',
   integration_key_input_required: 'Pipe one provider API key into stdin with --key-stdin; interactive key entry is unavailable.',
   integration_key_input_invalid: 'Stdin must contain one nonempty UTF-8 key line without whitespace or control characters.',
@@ -119,6 +122,13 @@ export function integrationProvider(type: string, name: string): IntegrationProv
     throw new IntegrationError('invalid_integration_input');
   }
   return type;
+}
+
+/** Validates a provider pair that is about to receive a new credential. */
+export function settableIntegrationProvider(type: string, name: string): IntegrationProviderType {
+  const providerType = integrationProvider(type, name);
+  if (RETIRED_INTEGRATION_PROVIDERS[providerType]?.includes(name)) throw new IntegrationError('integration_provider_retired');
+  return providerType;
 }
 
 export function integrationId(value: string): string {
@@ -306,7 +316,7 @@ export class BotaClient {
   }
 
   setIntegration(type: IntegrationProviderType, provider: string, apiKey: string): Promise<Integration> {
-    integrationProvider(type, provider);
+    settableIntegrationProvider(type, provider);
     return this.integrationRequest('POST', '/v1/integrations', { provider_type: type, provider_name: provider, api_key: apiKey }, safeIntegration);
   }
 

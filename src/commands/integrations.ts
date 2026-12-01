@@ -1,7 +1,7 @@
 import { withCommandAuth } from '../invocation-auth.js';
 import { Command } from 'commander';
 import type { Readable } from 'node:stream';
-import { BotaClient, IntegrationError, integrationId, integrationProvider, safeIntegrationError } from '../client.js';
+import { BotaClient, IntegrationError, integrationId, integrationProvider, safeIntegrationError, settableIntegrationProvider } from '../client.js';
 import { getApiKey, getApiUrl } from '../config.js';
 import { printDetail, printError, printJson, printTable, handleCommandFailure } from '../output.js';
 
@@ -64,7 +64,7 @@ export function registerIntegrations(program: Command): void {
   integrations.command('set <type> <provider>').description('Create or replace a provider credential; the backend enables the integration')
     .requiredOption('--key-stdin', 'Read one provider key line from piped stdin (16 KiB, 30-second EOF deadline)')
     .action(withCommandAuth(program, (type: string, provider: string) => run(async () => {
-      const providerType = integrationProvider(type, provider);
+      const providerType = settableIntegrationProvider(type, provider);
       const key = await readIntegrationKey();
       show(await client().setIntegration(providerType, provider, key));
     })));
