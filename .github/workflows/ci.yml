@@ -69,3 +69,27 @@ jobs:
         env:
           QUALIFICATION_RESULT: ${{ needs.qualify.result }}
         run: test "$QUALIFICATION_RESULT" = success
+
+  # Reports on every pull request to main, also when a job above failed or was
+  # cancelled: this workflow has no path filter. The ci status above is unchanged.
+  pr-gate:
+    name: pr-gate
+    needs: [qualify, ci]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every pull-request check
+        env:
+          QUALIFICATION_RESULT: ${{ needs.qualify.result }}
+          CI_RESULT: ${{ needs.ci.result }}
+        run: |
+          # Both jobs apply to every pull request, so a skip is not a pass.
+          failed=0
+          report() {
+            echo "$1: $2 (expected success)"
+            [[ "$2" == success ]] || failed=1
+          }
+          report 'qualify' "$QUALIFICATION_RESULT"
+          report 'ci' "$CI_RESULT"
+          exit "$failed"
