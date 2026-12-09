@@ -1,0 +1,37 @@
+name: risk-tier re-run on review
+
+# GitHub does not run the organization-required `risk-tier` workflow on a review, so a person's approval
+# leaves the earlier failure in place. This re-runs the failed jobs of the latest `risk-tier` run for the
+# pull request's head commit, which then reads the new review. See shared-infra docs/risk-tier.md.
+on:
+  pull_request_review:
+    types: [submitted, dismissed]
+
+permissions:
+  actions: write
+
+concurrency:
+  group: risk-tier-rerun-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  rerun:
+    if: github.event.review.state != 'commented'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Re-run the failed risk-tier jobs for the head commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          run=$(gh api "repos/$REPO/actions/runs?head_sha=$HEAD_SHA&per_page=100" \
+            -q '[.workflow_runs[] | select(.path | endswith("risk-tier-required.yml"))] | sort_by(.created_at) | last | "\(.id // "") \(.status // "") \(.conclusion // "")"')
+          read -r id status conclusion <<< "$run"
+          if [[ -z "$id" ]]; then echo 'No risk-tier run for this commit.'; exit 0; fi
+          if [[ "$status" != 'completed' || "$conclusion" == 'success' ]]; then echo "risk-tier run $id is $status/$conclusion; nothing to re-run."; exit 0; fi
+          gh api -X POST "repos/$REPO/actions/runs/$id/rerun-failed-jobs" >/dev/null
+          echo "Re-ran the failed jobs of risk-tier run $id."
