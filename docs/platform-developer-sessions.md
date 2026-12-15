@@ -1,6 +1,6 @@
 # Platform developer sessions
 
-This guide describes the `0.2.0-beta.0` command cohort. Verify the exact installed
+This guide describes the `0.2.0-beta.1` command cohort. Verify the exact installed
 release and its public registry provenance; historical npm `0.1.0` does not
 provide this workflow. Package publication, selected deployment readiness and a
 successful live account journey are separate checks.
