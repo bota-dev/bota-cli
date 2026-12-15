@@ -4,7 +4,7 @@ Official CLI for the [Bota](https://bota.dev) developer platform. Manage support
 
 ## Installation
 
-This guide describes the **0.2.0-beta.0** command cohort, which requires Node
+This guide describes the **0.2.0-beta.1** command cohort, which requires Node
 **22.23.2 or newer**; native profile support has the narrower qualifications below.
 Source availability does not establish npm publication. Check the exact version,
 channel and release provenance in the [public registry](https://registry.npmjs.org/@bota.dev%2fcli)
@@ -12,9 +12,9 @@ before installing:
 
 ```bash
 npm view @bota.dev/cli dist-tags --json
-npm view @bota.dev/cli@0.2.0-beta.0 version dist.integrity dist.attestations --json
+npm view @bota.dev/cli@0.2.0-beta.1 version dist.integrity dist.attestations --json
 # Only after that exact release is present and its provenance is verified:
-npm install -g @bota.dev/cli@0.2.0-beta.0
+npm install -g @bota.dev/cli@0.2.0-beta.1
 ```
 
 If that version is absent, these workflows require a separately qualified source
