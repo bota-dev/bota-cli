@@ -488,7 +488,9 @@ The write-capable job admits only the first workflow attempt; GitHub reruns
 refuse even when an earlier attempt failed before a write. Configure and review
 release prerequisites before creating a tag. The publication receipt records
 acknowledgement/unknown states separately from
-successful readback. A lost response or failed verification never triggers an
+successful readback. npm shows an accepted version a few minutes after it
+acknowledges the publish, so the readback waits up to ten minutes for the
+expected version, tags and tarball; that wait only reads. A lost response or failed verification never triggers an
 automatic republish, tag rollback or adoption of an occupied version. Retain the
 receipt and inspect public state before reviewing recovery. Registry publication
 does not qualify live Platform login or hosted business operations. No tag,

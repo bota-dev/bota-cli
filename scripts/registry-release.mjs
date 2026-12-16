@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assertPreparedArtifact, assertPublicationPrerequisites, releaseChannel } from './check-publication.mjs';
@@ -119,8 +120,9 @@ export async function assertInstalledPackage(consumer, root, pkg) {
   for (const path of ['dist/index.js', 'dist/release.json', 'dist/THIRD_PARTY_NOTICES.txt', 'README.md', 'LICENSE']) check((await readFile(join(installed, path))).equals(await readFile(join(root, path))), 'installed package bytes');
 }
 
-async function boundedRead(url, maxBytes, signal) {
+async function boundedRead(url, maxBytes, signal, { allowMissing = false } = {}) {
   const response = await fetch(url, { redirect: 'error', credentials: 'omit', cache: 'no-store', signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]), headers: { accept: 'application/json', 'cache-control': 'no-cache' } });
+  if (allowMissing && response.status === 404) { await response.body?.cancel(); return null; }
   check(response.status === 200, 'public registry or source read');
   const chunks = []; let size = 0;
   for await (const chunk of response.body) { size += chunk.length; check(size <= maxBytes, 'public response size'); chunks.push(chunk); }
@@ -133,6 +135,22 @@ export async function readRegistryMetadata(context, ordinal, signal) {
   // after an acknowledged publish. Each bounded read has its own cache key.
   const url = `${registry}/@bota.dev%2fcli?verification=${context.run}-${context.attempt}-${ordinal}`;
   return JSON.parse(await boundedRead(url, 12 * 1024 * 1024, signal));
+}
+
+// npm shows a newly accepted version about two minutes after the publish
+// acknowledgement and serves its tarball a little later. Read-only checks wait
+// a bounded time for both; the single publish attempt is never repeated.
+export async function waitForPublication(read, ready, { attempts = 40, delayMs = 15_000, signal, wait = sleep } = {}) {
+  check(Number.isSafeInteger(attempts) && attempts > 0 && Number.isSafeInteger(delayMs) && delayMs >= 0, 'bounded publication wait');
+  for (let attempt = 1; ; attempt++) {
+    const value = await read();
+    if (ready(value) || attempt === attempts) return value;
+    await wait(delayMs, undefined, { signal });
+  }
+}
+
+export function publishedWithTags(packument, version, expectedTags) {
+  try { return Object.hasOwn(packument.versions, version) && equal(registryTags(packument), expectedTags); } catch { return false; }
 }
 
 function run(command, args, cwd, env, signal) {
@@ -210,9 +228,12 @@ async function main() {
     await npm(['publish', join(root, '.release', receipt.filename), '--access=public', `--tag=${publicationTag}`, '--provenance', '--ignore-scripts'], consumer, oidc);
     result.publication = 'acknowledged';
     result.phase = 'public-readback';
-    const published = await readRegistry(), expectedTags = { ...before, [publicationTag]: pkg.version };
+    const expectedTags = { ...before, [publicationTag]: pkg.version };
+    const published = await waitForPublication(readRegistry, value => publishedWithTags(value, pkg.version, expectedTags), { signal: controller.signal });
     assertTags(published, expectedTags);
-    const publicTarball = await boundedRead(`${registry}/${packageName}/-/cli-${pkg.version}.tgz`, 16 * 1024 * 1024, controller.signal);
+    const tarballUrl = `${registry}/${packageName}/-/cli-${pkg.version}.tgz`;
+    const publicTarball = await waitForPublication(() => boundedRead(tarballUrl, 16 * 1024 * 1024, controller.signal, { allowMissing: true }), bytes => bytes !== null, { signal: controller.signal });
+    check(publicTarball !== null, 'public tarball availability');
     assertRegistryManifest(published.versions[pkg.version], pkg, receipt, publicTarball);
     await writeFile(join(consumer, 'package.json'), `${JSON.stringify({ name: 'bota-cli-public-consumer', version: '0.0.0', private: true, dependencies: { [packageName]: pkg.version } }, null, 2)}\n`);
     await npm(['install', '--package-lock-only', '--ignore-scripts', '--no-audit', '--no-fund']);
