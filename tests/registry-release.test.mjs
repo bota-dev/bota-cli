@@ -8,7 +8,7 @@ import { promisify } from 'node:util';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { releaseChannel, assertPublicationPrerequisites } from '../scripts/check-publication.mjs';
-import { assertInstalledPackage, assertRegistryManifest, assertReleaseContext, assertReleaseTrust, assertTags, assertUnoccupiedVersion, assertVerifiedProvenance, readRegistryMetadata } from '../scripts/registry-release.mjs';
+import { assertInstalledPackage, assertRegistryManifest, assertReleaseContext, assertReleaseTrust, assertTags, assertUnoccupiedVersion, assertVerifiedProvenance, publishedWithTags, readRegistryMetadata, waitForPublication } from '../scripts/registry-release.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const version = '0.2.0-beta.0', commit = '1'.repeat(40);
@@ -109,6 +109,33 @@ test('registry reads avoid the preflight cache key and keep bounded fixed-origin
     globalThis.fetch = async () => new Response('not JSON');
     await assert.rejects(readRegistryMetadata(context, 4, signal), SyntaxError);
   } finally { globalThis.fetch = originalFetch; }
+});
+
+test('public read-back waits a bounded time for npm to show the accepted version and never writes again', async () => {
+  const expected = { latest: '0.1.0', historical: '0.1.0', beta: version };
+  const before = packument(), after = packument();
+  after.versions[version] = {}; after['dist-tags'].beta = version;
+  const partial = packument(); partial.versions[version] = {};
+  assert.equal(publishedWithTags(before, version, expected), false);
+  assert.equal(publishedWithTags(partial, version, expected), false);
+  assert.equal(publishedWithTags(after, version, expected), true);
+  for (const malformed of [null, {}, { ...after, name: 'other' }]) assert.equal(publishedWithTags(malformed, version, expected), false);
+
+  const signal = new AbortController().signal;
+  const sequence = [before, before, after], waits = [];
+  let reads = 0;
+  const wait = async (ms, value, options) => { waits.push(ms); assert.equal(options.signal, signal); };
+  const ready = value => publishedWithTags(value, version, expected);
+  assert.deepEqual(await waitForPublication(() => sequence[reads++], ready, { attempts: 5, delayMs: 7, signal, wait }), after);
+  assert.equal(reads, 3); assert.deepEqual(waits, [7, 7]);
+
+  reads = 0; waits.length = 0;
+  assert.deepEqual(await waitForPublication(() => { reads++; return before; }, ready, { attempts: 4, delayMs: 7, signal, wait }), before);
+  assert.equal(reads, 4); assert.equal(waits.length, 3);
+  assert.throws(() => assertTags(before, expected), /blocked/);
+
+  for (const options of [{ attempts: 0 }, { attempts: 1.5 }, { delayMs: -1 }]) await assert.rejects(waitForPublication(() => after, ready, { wait, ...options }), /blocked/);
+  await assert.rejects(waitForPublication(() => { throw new Error('read failed'); }, ready, { wait }), /read failed/);
 });
 
 test('verified-npm-output policy pins subject, source, run and workflow; synthetic DTOs are not cryptographic evidence', () => {
