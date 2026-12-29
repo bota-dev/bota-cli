@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { once, getEventListeners } from 'node:events';
 import { createServer } from 'node:http';
 import nodeTest from 'node:test';
+import { collectGarbage } from './helpers.mjs';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { createDelegatedMcpIdentityVerifier, createDelegatedMcpIdentityVerifierForTrustedPorts,
@@ -155,6 +156,12 @@ test('parent cancellation joins an owned pre-header request', async t => {
   const f = await fixture(t), arrived = deferred(); f.reply = () => { arrived.resolve(); };
   const run = f.run(); await arrived.promise; f.ctx.controller.abort(); await assert.rejects(run, refused());
   assert.equal(f.logical.length, 1); assert.ok(f.signals.every(signal => signal.aborted)); assert.equal(getEventListeners(f.ctx.controller.signal, 'abort').length, 0);
+});
+
+test('finite total timeout ends a stalled response body after garbage collection', async t => {
+  collectGarbage(t); const f = await fixture(t, 1000), closed = deferred();
+  f.reply = (_req, res) => { res.once('close', closed.resolve); res.writeHead(200, { 'Content-Type': 'application/json' }); res.write('{'); };
+  await assert.rejects(f.run(), refused()); await closed.promise; assert.equal(f.logical.length, 1);
 });
 
 test('parent cancellation and finite total timeout join owned stalled response bodies', async t => {

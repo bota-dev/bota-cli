@@ -2,6 +2,7 @@
 import { parseProjectIdentity, type ProjectIdentity } from './client.js';
 import { NativeProfileTransactionError, type NativeOperationContext } from './native-profile-transaction.js';
 import { normalizeProfileOrigin } from './profiles.js';
+import { cancelReadOnAbort } from './response-body-abort.js';
 
 const MAX_IDENTITY_BYTES = 64 * 1024;
 const IDENTITY_TIMEOUT_MS = 30_000;
@@ -18,6 +19,7 @@ export async function readSecureProfileIdentity(apiOrigin: string, key: string,
   const abort = () => controller.abort();
   let timer: ReturnType<typeof setTimeout> | undefined;
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+  let cancelRead: (() => Promise<void>) | undefined;
   let response: Response | undefined;
   let listening = false;
   try {
@@ -38,7 +40,8 @@ export async function readSecureProfileIdentity(apiOrigin: string, key: string,
     if (controller.signal.aborted || response.status !== 200 || !response.body) failed();
     const length = response.headers.get('content-length');
     if (length !== null && (!/^\d+$/.test(length) || BigInt(length) > BigInt(MAX_IDENTITY_BYTES))) failed();
-    reader = response.body.getReader();
+    const owned = response.body.getReader(); reader = owned;
+    cancelRead = cancelReadOnAbort(controller.signal, () => owned.cancel());
     const chunks: Uint8Array[] = [];
     let bytes = 0;
     for (;;) {
@@ -65,7 +68,7 @@ export async function readSecureProfileIdentity(apiOrigin: string, key: string,
     controller.abort();
     if (timer !== undefined) clearTimeout(timer);
     if (listening) context.signal.removeEventListener('abort', abort);
-    try { if (reader) await reader.cancel(); else await response?.body?.cancel(); } catch { /* Fixed failure only. */ }
+    try { if (cancelRead) await cancelRead(); else await response?.body?.cancel(); } catch { /* Fixed failure only. */ }
     try { reader?.releaseLock(); } catch { /* Cleanup never reflects native errors. */ }
   }
 }

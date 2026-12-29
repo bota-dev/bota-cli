@@ -5,6 +5,8 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 
 export const workspace = dirname(dirname(fileURLToPath(import.meta.url)));
 
@@ -69,4 +71,12 @@ export async function runCli(t, apiUrl, args, input) {
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** Collects garbage throughout one test. Node 22 can lose a fetch's abort
+ * signal after a collection, which otherwise happens only by chance. */
+export function collectGarbage(t) {
+  setFlagsFromString('--expose-gc');
+  const collect = runInNewContext('gc'), timer = setInterval(collect, 50);
+  t.after(() => clearInterval(timer));
 }

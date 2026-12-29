@@ -3,6 +3,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { CallToolResultSchema } from '@modelcontextprotocol/sdk/types.js';
 import { captureDelegatedRestInvocation, refuseDelegatedCompatibility, hasDelegatedInvocation, type DelegatedRestInvocation } from './delegated-invocation.js';
+import { fetchWithAbortableBody } from './response-body-abort.js';
 
 interface ClientOptions {
   apiKey?: string;
@@ -252,7 +253,7 @@ export class BotaClient {
       if (str) url += `?${str}`;
     }
 
-    res = await fetch(url, {
+    res = await fetchWithAbortableBody(url, {
       method,
       headers: {
         'Authorization': `Bearer ${this.apiKey}`,
@@ -361,7 +362,7 @@ export async function callMcpTool(apiUrl: string, apiKey: string, toolName: stri
       reconnectionOptions: { maxRetries: 0, initialReconnectionDelay: 1000, maxReconnectionDelay: 1000, reconnectionDelayGrowFactor: 1 },
       fetch: (input, init) => {
         assertAccess();
-        return fetch(input, { ...init, redirect: 'error', credentials: 'omit',
+        return fetchWithAbortableBody(input, { ...init, redirect: 'error', credentials: 'omit',
           signal: init?.signal ? AbortSignal.any([controller.signal, init.signal]) : controller.signal });
       },
     });

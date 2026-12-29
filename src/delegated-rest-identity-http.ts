@@ -7,6 +7,7 @@ import { familyObject, familySeconds } from './delegated-family-state.js';
 import { normalizeDelegatedIdentity } from './delegated-identity.js';
 import type { DelegatedIdentityVerifier } from './delegated-http.js';
 import type { DelegatedFamilyContext } from './delegated-family-engine.js';
+import { cancelReadOnAbort } from './response-body-abort.js';
 
 const nativeFetch = globalThis.fetch.bind(globalThis);
 const monotonic = performance.now.bind(performance);
@@ -134,7 +135,7 @@ export function createDelegatedRestIdentityVerifierForTrustedPorts(input: unknow
       } catch { stop(); return fail(); }
     };
     let response: Response | undefined, stream: ReadableStream<Uint8Array> | null | undefined;
-    let reader: ReadableStreamDefaultReader<Uint8Array> | undefined, result: unknown, failed = false;
+    let reader: ReadableStreamDefaultReader<Uint8Array> | undefined, cancelRead: (() => Promise<void>) | undefined, result: unknown, failed = false;
     const chunks: Uint8Array[] = [];
     const timer = setTimeout(stop, timeoutMs);
     listen.call(parent, 'abort', stop, { once: true }); if (aborted.call(parent)) stop();
@@ -148,7 +149,8 @@ export function createDelegatedRestIdentityVerifierForTrustedPorts(input: unknow
       if (!contentType || !/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(contentType)
         || header.call(headers, 'content-encoding') !== null
         || length !== null && (!/^[0-9]{1,5}$/.test(length) || Number(length) > DELEGATED_REST_IDENTITY_HTTP_LIMITS.maxBodyBytes)) fail();
-      reader = getReader.call(stream) as ReadableStreamDefaultReader<Uint8Array>; let size = 0;
+      const owned = getReader.call(stream) as ReadableStreamDefaultReader<Uint8Array>; reader = owned;
+      cancelRead = cancelReadOnAbort(controller.signal, () => cancelReader.call(owned)); let size = 0;
       for (;;) {
         check(); const part = await read.call(reader); check(); if (part.done) break;
         if (!types.isUint8Array(part.value) || types.isProxy(part.value)) fail();
@@ -167,7 +169,7 @@ export function createDelegatedRestIdentityVerifierForTrustedPorts(input: unknow
       // Cancellation withdraws authority before cleanup; no result is published
       // until the owned response/body cancellation and reader release settle.
       abort.call(controller);
-      try { if (reader) await cancelReader.call(reader); else if (stream) await cancelBody.call(stream); else if (response) await bodyOf.call(response)?.cancel(); }
+      try { if (cancelRead) await cancelRead(); else if (stream) await cancelBody.call(stream); else if (response) await bodyOf.call(response)?.cancel(); }
       catch { failed = true; }
       try { if (reader) release.call(reader); } catch { failed = true; }
       chunks.forEach(chunk => chunk.fill(0));

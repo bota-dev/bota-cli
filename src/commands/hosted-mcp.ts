@@ -11,6 +11,7 @@ import { getApiKey, getApiUrl, captureInvocationAccess } from '../config.js';
 import type { RequestAuth } from '../invocation-auth.js';
 import { NativeProfileTransactionError } from '../native-profile-transaction.js';
 import { captureDelegatedMcpInvocation } from '../delegated-invocation.js';
+import { fetchWithAbortableBody } from '../response-body-abort.js';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import { developerProfileFailure } from '../developer-profile-error.js';
 
@@ -89,7 +90,7 @@ async function serveHostedMcp(downstream: Transport, apiUrl: string | undefined,
             }
             // SDK GET requests have a separate init; retain cancellation through
             // response-body consumption, not just response headers.
-            return (delegated?.fetch ?? fetch)(input, { ...init, redirect: 'error', credentials: 'omit', signal: fetchController.signal });
+            return (delegated?.fetch ?? fetchWithAbortableBody)(input, { ...init, redirect: 'error', credentials: 'omit', signal: fetchController.signal });
           },
         });
         const options = { signal: controller.signal, timeout: REQUEST_BUDGET_MS, maxTotalTimeout: REQUEST_BUDGET_MS };

@@ -6,6 +6,7 @@ import { parseDelegatedLoginDeployment, readDelegatedLoginExchangeBinding, isRec
   type DelegatedLoginAttempt, type DelegatedLoginDeployment } from './delegated-login.js';
 import { delegatedFamilyIdentity, delegatedScopes, familyObject, familySeconds, familyServerUuid, familyStrings,
   sameFamilySet, familyUuid } from './delegated-family-state.js';
+import { cancelReadOnAbort } from './response-body-abort.js';
 import type { DelegatedFamilyContext, DelegatedRevocationBinding, DelegatedTokenPair, DelegatedVerifiedAccess } from './delegated-family-engine.js';
 
 export const DELEGATED_HTTP_LIMITS = Object.freeze({ timeoutMs: 30_000, maxBodyBytes: 16 * 1024, maxIssuedAccess: 128 });
@@ -172,7 +173,7 @@ export function createDelegatedHttpAdapterForTrustedPorts(input: unknown, inputP
   }
   async function post(path: string, fields: URLSearchParams, scope: Scope, emptyAllowed = false): Promise<unknown> {
     let response: Response | undefined, reader: ReadableStreamDefaultReader<Uint8Array> | undefined, body: ReadableStream<Uint8Array> | null | undefined;
-    let value: unknown, failed = false;
+    let cancelRead: (() => Promise<void>) | undefined, value: unknown, failed = false;
     try {
       scope.check(); scope.submitted();
       response = await transport(path, { method: 'POST', headers: { Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -182,7 +183,8 @@ export function createDelegatedHttpAdapterForTrustedPorts(input: unknown, inputP
       const headers = headersOf.call(response), length = getHeader.call(headers, 'content-length');
       if (length !== null && (!/^\d+$/.test(length) || BigInt(length) > BigInt(DELEGATED_HTTP_LIMITS.maxBodyBytes))) fail('http_unknown', true);
       if (!body) { if (!emptyAllowed) fail('http_unknown', true); return undefined; }
-      reader = body.getReader(); let size = 0; const chunks: Uint8Array[] = [];
+      const owned = body.getReader(); reader = owned;
+      cancelRead = cancelReadOnAbort(scope.context.signal, () => owned.cancel()); let size = 0; const chunks: Uint8Array[] = [];
       for (;;) {
         scope.check(); const part = await reader.read(); scope.check(); if (part.done) break;
         size += part.value.byteLength; if (size > DELEGATED_HTTP_LIMITS.maxBodyBytes) fail('http_unknown', true); chunks.push(part.value);
@@ -202,7 +204,7 @@ export function createDelegatedHttpAdapterForTrustedPorts(input: unknown, inputP
       }
     } catch { failed = true; }
     finally {
-      try { if (reader) await reader.cancel(); else if (body) await body.cancel(); else if (response) await bodyOf.call(response)?.cancel(); }
+      try { if (cancelRead) await cancelRead(); else if (body) await body.cancel(); else if (response) await bodyOf.call(response)?.cancel(); }
       catch { failed = true; }
       try { reader?.releaseLock(); } catch { failed = true; }
     }
