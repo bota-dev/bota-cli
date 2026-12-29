@@ -1,5 +1,6 @@
 import { parseProjectIdentity, type ProjectIdentity } from './client.js';
 import { ProfileError } from './profiles.js';
+import { cancelReadOnAbort } from './response-body-abort.js';
 
 const MAX_IDENTITY_BYTES = 64 * 1024;
 const IDENTITY_TIMEOUT_MS = 30_000;
@@ -15,6 +16,7 @@ export async function readProfileIdentity(apiUrl: string, key: string,
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+  let cancelRead: (() => Promise<void>) | undefined;
   try {
     const response = await fetch(`${apiUrl}/v1/auth/identity`, {
       method: 'GET', headers: { Authorization: `Bearer ${key}`, Accept: 'application/json' },
@@ -29,7 +31,8 @@ export async function readProfileIdentity(apiUrl: string, key: string,
       await response.body.cancel();
       throw new ProfileError('profile_identity_failed');
     }
-    reader = response.body.getReader();
+    const owned = response.body.getReader(); reader = owned;
+    cancelRead = cancelReadOnAbort(controller.signal, () => owned.cancel());
     const chunks: Uint8Array[] = [];
     let bytes = 0;
     while (true) {
@@ -54,7 +57,7 @@ export async function readProfileIdentity(apiUrl: string, key: string,
   } finally {
     controller.abort();
     clearTimeout(timer);
-    try { await reader?.cancel(); } catch { /* Fixed failure is already selected. */ }
+    try { await cancelRead?.(); } catch { /* Fixed failure is already selected. */ }
     try { reader?.releaseLock(); } catch { /* Do not replace a fixed diagnostic. */ }
   }
 }

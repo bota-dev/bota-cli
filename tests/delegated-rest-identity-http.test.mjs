@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { getEventListeners, once } from 'node:events';
 import { createServer } from 'node:http';
 import nodeTest from 'node:test';
+import { collectGarbage } from './helpers.mjs';
 import { createDelegatedRestIdentityVerifier, createDelegatedRestIdentityVerifierForTrustedPorts,
   DelegatedRestIdentityHttpError } from '../src/delegated-rest-identity-http.ts';
 
@@ -153,6 +154,7 @@ test('parent cancellation before response headers joins the native GET without r
 });
 
 test('original finite deadline aborts a stalled body without a second request', async t => {
+  collectGarbage(t);
   const f = await fixture(t, 1000);
   f.response = (_req, res) => { res.writeHead(200, { 'Content-Type': 'application/json', Connection: 'close' }); res.flushHeaders(); res.write('{'); };
   await assert.rejects(f.run(), refused()); assert.equal(f.logical.length, 1); assert.equal(f.signals[0].aborted, true);

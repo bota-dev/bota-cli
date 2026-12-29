@@ -6,6 +6,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { parseDelegatedLoginDeployment, type DelegatedLoginDeployment } from './delegated-login.js';
 import { familyObject, familySeconds } from './delegated-family-state.js';
 import { normalizeDelegatedIdentity } from './delegated-identity.js';
+import { cancelReadOnAbort } from './response-body-abort.js';
 import type { DelegatedIdentityVerifier } from './delegated-http.js';
 import type { DelegatedFamilyContext, DelegatedVerifiedAccess } from './delegated-family-engine.js';
 
@@ -117,6 +118,7 @@ export function createDelegatedMcpIdentityVerifierForTrustedPorts(input: unknown
     const pending = new Set<Promise<Response>>(), methods = new Set<string>();
     const fetchOne = async (input: Parameters<typeof fetch>[0], init?: RequestInit): Promise<Response> => {
       let response: Response | undefined, stream: ReadableStream<Uint8Array> | null | undefined, reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+      let cancelRead: (() => Promise<void>) | undefined;
       const chunks: Uint8Array[] = [];
       try {
         check(); if (input !== url || !init || !['POST', 'GET'].includes(init.method ?? '')) fail();
@@ -141,7 +143,8 @@ export function createDelegatedMcpIdentityVerifierForTrustedPorts(input: unknown
           || status === 200 && (!contentType || !/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(contentType))) fail();
         let size = 0;
         if (stream) {
-          reader = getReader.call(stream) as ReadableStreamDefaultReader<Uint8Array>;
+          const owned = getReader.call(stream) as ReadableStreamDefaultReader<Uint8Array>; reader = owned;
+          cancelRead = cancelReadOnAbort(controller.signal, () => cancelReader.call(owned));
           for (;;) { check(); const part = await read.call(reader); check(); if (part.done) break;
             if (types.isProxy(part.value) || !types.isUint8Array(part.value)) fail(); size += part.value.byteLength;
             if (size > DELEGATED_MCP_IDENTITY_HTTP_LIMITS.maxBodyBytes) fail(); chunks.push(Uint8Array.from(part.value)); }
@@ -155,7 +158,7 @@ export function createDelegatedMcpIdentityVerifierForTrustedPorts(input: unknown
         if (method === 'tools/call') { const now = clock(); if (!familySeconds(now)) fail(); normalizeDelegatedIdentity(identityResult(envelope.result), { deployment, resource, nowSeconds: now }); }
         check(); return new Response(text, { status: 200, headers: { 'Content-Type': 'application/json' } });
       } finally {
-        try { if (reader) await cancelReader.call(reader); else if (stream) await cancelBody.call(stream); else if (response) await bodyOf.call(response)?.cancel(); }
+        try { if (cancelRead) await cancelRead(); else if (stream) await cancelBody.call(stream); else if (response) await bodyOf.call(response)?.cancel(); }
         finally { try { if (reader) release.call(reader); } finally { chunks.forEach(chunk => chunk.fill(0)); } }
       }
     };

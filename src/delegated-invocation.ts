@@ -6,6 +6,7 @@ import { types } from 'node:util';
 import { DelegatedFamilyEngine, type DelegatedFamilyContext, type DelegatedVerifiedAccess } from './delegated-family-engine.js';
 import { delegatedFamilyIdentity, delegatedFamilyKey, familyObject, sameFamilySet, type DelegatedFamilyKey } from './delegated-family-state.js';
 import { parseDelegatedLoginDeployment, type DelegatedLoginDeployment } from './delegated-login.js';
+import { cancelReadOnAbort } from './response-body-abort.js';
 
 type Kind = 'rest' | 'mcp';
 type Failure = 'invalid_input' | 'binding_mismatch' | 'wrong_resource' | 'unsupported_operation'
@@ -214,10 +215,11 @@ async function joinedResponse(scope: Scope, url: Parameters<typeof fetch>[0], in
     const assertCurrent = captureDelegatedInvocationAccess();
     let response: Response | undefined, stream: ReadableStream<Uint8Array> | null = null;
     let reader: ReadableStreamDefaultReader<Uint8Array> | undefined, output: Response | undefined;
+    let cancelRead: (() => Promise<void>) | undefined;
+    const signal = init.signal ? AbortSignal.any([scope.signal, init.signal]) : scope.signal;
     const chunks: Uint8Array[] = []; let failed = false;
     try {
-      assertCurrent(); response = await scope.transport(url, { ...init, redirect: 'error', credentials: 'omit',
-        signal: init.signal ? AbortSignal.any([scope.signal, init.signal]) : scope.signal });
+      assertCurrent(); response = await scope.transport(url, { ...init, redirect: 'error', credentials: 'omit', signal });
       assertCurrent(); stream = bodyOf.call(response);
       const headers = headersOf.call(response), length = header.call(headers, 'content-length'), status = statusOf.call(response);
       const empty = !rest && (init.method === 'GET' && status === 405 || init.method === 'POST' && status === 202);
@@ -228,9 +230,11 @@ async function joinedResponse(scope: Scope, url: Parameters<typeof fetch>[0], in
         || !rest && header.call(headers, 'mcp-session-id') !== null
         || length !== null && (!/^\d{1,7}$/.test(length) || Number(length) > maxBodyBytes)) refuse('operation_failed');
       let size = 0;
-      if (stream) { reader = getReader.call(stream) as ReadableStreamDefaultReader<Uint8Array>;
+      if (stream) { const owned = getReader.call(stream) as ReadableStreamDefaultReader<Uint8Array>; reader = owned;
+      cancelRead = cancelReadOnAbort(signal, () => cancelReader.call(owned));
       for (;;) {
-        assertCurrent(); const item = await read.call(reader); assertCurrent(); if (item.done) break;
+        assertCurrent(); const item = await read.call(reader); assertCurrent();
+        if (aborted.call(signal)) refuse('cancelled'); if (item.done) break;
         if (types.isProxy(item.value) || !types.isUint8Array(item.value)) refuse('operation_failed');
         size += item.value.byteLength; if (size > maxBodyBytes) refuse('operation_failed'); chunks.push(Uint8Array.from(item.value));
       } }
@@ -242,7 +246,7 @@ async function joinedResponse(scope: Scope, url: Parameters<typeof fetch>[0], in
       finally { bytes.fill(0); }
     } catch { failed = true; }
     finally {
-      try { if (reader) await cancelReader.call(reader); else if (stream) await stream.cancel(); else if (response) await bodyOf.call(response)?.cancel(); }
+      try { if (cancelRead) await cancelRead(); else if (stream) await stream.cancel(); else if (response) await bodyOf.call(response)?.cancel(); }
       catch { failed = true; scope.cleanupFailed(); }
       try { if (reader) release.call(reader); } catch { failed = true; scope.cleanupFailed(); }
       chunks.forEach(chunk => chunk.fill(0));

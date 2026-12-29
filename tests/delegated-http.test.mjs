@@ -5,6 +5,7 @@ import { createServer, request } from 'node:http';
 import { performance } from 'node:perf_hooks';
 import { gzipSync } from 'node:zlib';
 import nodeTest from 'node:test';
+import { collectGarbage } from './helpers.mjs';
 import { createDelegatedHttpAdapter, createDelegatedHttpAdapterForTrustedPorts, DelegatedHttpError } from '../src/delegated-http.ts';
 import { startDelegatedLoginAttempt } from '../src/delegated-login.ts';
 import { createTrustedDelegatedEnrollmentHandoff, DelegatedFamilyEngine } from '../src/delegated-family-engine.ts';
@@ -226,6 +227,12 @@ test('original cancellation signal survives context retarget and closes unfinish
   f.ctx.value.signal = new AbortController().signal; f.ctx.value.budget = { assertActive() {} }; f.ctx.controller.abort(Error(canary));
   await assert.rejects(pending, failure(true, 'http_cancelled')); await closed.promise; assert.equal(f.requests.length, 1);
   assert.equal(getEventListeners(f.ctx.controller.signal, 'abort').length, 0);
+});
+
+test('whole-operation deadline ends a stalled body after garbage collection', async t => {
+  collectGarbage(t); const f = await fixture(t, 1000), closed = Promise.withResolvers();
+  f.tokenResponse = res => { res.once('close', closed.resolve); res.writeHead(200); res.write('{'); };
+  await assert.rejects(f.refresh(), failure(true, 'http_deadline')); await closed.promise; assert.equal(f.requests.length, 1);
 });
 
 test('whole-operation deadline includes unfinished decoded body and preflight refusal sends nothing', async t => {

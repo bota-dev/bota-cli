@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import test from 'node:test';
+import { collectGarbage } from './helpers.mjs';
 import { readProfileIdentity } from '../src/profile-identity.ts';
 import { parseProjectIdentity } from '../src/client.ts';
 import { ProfileError } from '../src/profiles.ts';
@@ -77,6 +78,7 @@ test('profile preflight bounds both advertised and streamed bodies and closes th
 });
 
 test('profile identity deadline covers an unfinished response body and joins its native cancellation', { timeout: 10_000 }, async t => {
+  collectGarbage(t);
   let attempts = 0, closed;
   const url = await fixture(t, (_req, res) => {
     attempts++;
